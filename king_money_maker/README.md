@@ -82,6 +82,12 @@ python3 scripts/scan_markets.py
 python3 scripts/run_bot.py
 ```
 
+### 5. Rank wallets for copy trading (new)
+```bash
+python3 scripts/rank_wallets_and_copytrade.py --history data/closed_trades.json --top 20
+```
+See `docs/COPY_TRADING_BLUEPRINT.md` for the full math and mobile architecture.
+
 ## Key Math Concepts
 
 ### Expected Value (EV)

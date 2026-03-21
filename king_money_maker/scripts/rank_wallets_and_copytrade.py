@@ -17,7 +17,13 @@ from typing import Any
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_ROOT)
 
-from loguru import logger
+try:
+    from loguru import logger
+except ImportError:
+    import logging
+
+    logging.basicConfig(level=logging.INFO)
+    logger = logging.getLogger("rank_wallets_and_copytrade")
 
 from src.copy_trading.provider_adapters import CopyOrder, build_provider
 from src.copy_trading.wallet_intelligence import (

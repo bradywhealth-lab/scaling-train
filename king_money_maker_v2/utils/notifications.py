@@ -11,6 +11,7 @@ from typing import Any, Optional
 import httpx
 
 from config import get_settings
+from notifications.discord import send_bot_status, send_signal as send_discord_signal, send_trade_executed
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -192,28 +193,47 @@ async def notify_signal(signal: dict[str, Any]) -> None:
     """
     Send a notification for a new trading signal.
 
-    Args:
-        signal: Signal data dictionary.
+    Uses high-visibility Discord embeds for 8/10+ conviction signals,
+    while still falling back to Telegram/plain text through send_notification.
     """
     message = (
         f"🎯 <b>New Signal</b>\n"
         f"Strategy: {signal.get('strategy', 'Unknown')}\n"
         f"Market: {signal.get('market_question', 'N/A')[:50]}...\n"
         f"Action: {signal.get('signal_type', 'N/A')}\n"
-        f"Size: ${signal.get('recommended_size', 0):.2f}\n"
-        f"Price: ${signal.get('market_price', 0):.4f}\n"
-        f"Edge: {signal.get('edge', 0):.2%}"
+        f"Size: ${float(signal.get('recommended_size', 0) or 0):.2f}\n"
+        f"Price: ${float(signal.get('market_price', 0) or 0):.4f}\n"
+        f"Edge: {float(signal.get('edge', 0) or 0):.2%}"
     )
 
-    await send_notification(message)
+    manager = get_notification_manager()
+    tasks = [manager.send_telegram(message)]
+
+    if manager.discord_enabled and manager.settings.discord_webhook_url:
+        confidence = float(signal.get("confidence", 0) or 0)
+        score = max(1.0, min(10.0, round(confidence * 10, 1)))
+        tasks.append(
+            send_discord_signal(
+                webhook_url=manager.settings.discord_webhook_url,
+                question=signal.get("market_question", "N/A"),
+                platform=signal.get("platform", "polymarket"),
+                action=str(signal.get("signal_type", "N/A")),
+                price=float(signal.get("market_price", 0) or 0),
+                edge=float(signal.get("edge", 0) or 0),
+                kelly_size=float(signal.get("recommended_size", 0) or 0),
+                score=score,
+                strategy=signal.get("strategy", "unknown"),
+                analysis=signal.get("reasoning", ""),
+                expires=str(signal.get("expires_at")) if signal.get("expires_at") else None,
+            )
+        )
+
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def notify_trade(trade: dict[str, Any]) -> None:
     """
     Send a notification for an executed trade.
-
-    Args:
-        trade: Trade data dictionary.
     """
     emoji = "🟢" if trade.get("side") == "BUY" else "🔴"
 
@@ -221,12 +241,27 @@ async def notify_trade(trade: dict[str, Any]) -> None:
         f"{emoji} <b>Trade Executed</b>\n"
         f"Market: {trade.get('market_question', 'N/A')[:50]}...\n"
         f"Side: {trade.get('side', 'N/A')}\n"
-        f"Size: {trade.get('size', 0):.4f} @ ${trade.get('price', 0):.4f}\n"
-        f"Value: ${trade.get('value', 0):.2f}\n"
-        f"EV: ${trade.get('edge', 0):.4f}"
+        f"Size: {float(trade.get('size', 0) or 0):.4f} @ ${float(trade.get('price', 0) or 0):.4f}\n"
+        f"Value: ${float(trade.get('value', 0) or 0):.2f}\n"
+        f"EV: ${float(trade.get('edge', 0) or 0):.4f}"
     )
 
-    await send_notification(message)
+    manager = get_notification_manager()
+    tasks = [manager.send_telegram(message)]
+
+    if manager.discord_enabled and manager.settings.discord_webhook_url:
+        tasks.append(
+            send_trade_executed(
+                webhook_url=manager.settings.discord_webhook_url,
+                question=trade.get("market_question", "N/A"),
+                action=str(trade.get("side", "N/A")),
+                price=float(trade.get("price", 0) or 0),
+                size=float(trade.get("value", trade.get("size", 0)) or 0),
+                dry_run=bool(manager.settings.dry_run),
+            )
+        )
+
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def notify_position_closed(position: dict[str, Any]) -> None:

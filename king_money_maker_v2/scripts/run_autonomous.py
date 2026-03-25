@@ -36,8 +36,9 @@ from strategies import (
     TemperatureLadderStrategy,
     WeatherStrategy,
 )
+from notifications.discord import send_bot_status
 from utils.logger import get_logger
-from utils.notifications import notify_portfolio_summary, send_notification
+from utils.notifications import notify_portfolio_summary, notify_signal, notify_trade
 
 logger = get_logger(__name__)
 
@@ -170,31 +171,34 @@ class AutonomousBot:
             f"balance: ${self.portfolio.balance:.2f}"
         )
 
-        # Discord alerts for signals found
+        # High-visibility Discord/Telegram alerts for signals found
         if all_signals:
             for signal in all_signals:
-                msg = (
-                    f"🎯 **Signal Found** | DRY RUN\n"
-                    f"**Strategy:** {signal.strategy}\n"
-                    f"**Market:** {signal.market_question[:80]}\n"
-                    f"**Action:** {signal.side} {signal.outcome}\n"
-                    f"**Price:** ${signal.price:.4f} | **Edge:** {signal.edge:.1%}\n"
-                    f"**Recommended Size:** ${signal.recommended_size:.2f}"
-                )
-                await send_notification(msg)
+                await notify_signal({
+                    "strategy": signal.strategy,
+                    "market_question": signal.market_question,
+                    "signal_type": signal.signal_type.value,
+                    "recommended_size": float(signal.recommended_size or 0),
+                    "market_price": float(signal.market_price),
+                    "edge": float(signal.edge),
+                    "confidence": float(signal.confidence),
+                    "reasoning": signal.reasoning,
+                    "expires_at": signal.expires_at.isoformat() if signal.expires_at else None,
+                    "platform": "polymarket",
+                })
 
         # Heartbeat to Discord every 30 cycles (~30 min)
         self._cycle_count = getattr(self, "_cycle_count", 0) + 1
         if self._cycle_count % 30 == 1:
             metrics = self.portfolio.get_portfolio_metrics()
-            heartbeat = (
-                f"⚡ **King Money Maker v2** | DRY RUN | Alive\n"
-                f"**Cycles:** {self._cycle_count} | "
-                f"**Markets Scanned:** ~{self._cycle_count * 99}\n"
-                f"**Signals Found:** {self.total_signals_generated} | "
-                f"**Balance:** ${metrics.get('balance', 100):.2f}"
+            await send_bot_status(
+                webhook_url=self.settings.discord_webhook_url,
+                status="Alive",
+                markets_scanned=self._cycle_count * 99,
+                signals_found=self.total_signals_generated,
+                dry_run=self.settings.dry_run,
+                bankroll=float(metrics.get("balance", 100)),
             )
-            await send_notification(heartbeat)
 
     async def _process_signal(self, signal: Signal) -> None:
         """Process a trading signal."""
@@ -242,6 +246,18 @@ class AutonomousBot:
 
                 self.portfolio.add_position(position)
                 self.risk.add_position(position)
+
+                try:
+                    await notify_trade({
+                        "side": trade.side.value,
+                        "size": float(trade.size),
+                        "price": float(trade.price),
+                        "value": float(trade.value),
+                        "edge": float(signal.edge),
+                        "market_question": trade.market_question,
+                    })
+                except Exception as notify_error:
+                    self.logger.debug(f"Could not send trade notification: {notify_error}")
 
         except Exception as e:
             self.logger.error(f"Error executing signal: {e}")

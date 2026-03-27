@@ -38,7 +38,7 @@ class MeanReversionStrategy(BaseStrategy):
         super().__init__("mean_reversion")
         self.min_liquidity = Decimal("1000")
         self.min_volume_24h = Decimal("10000")
-        self.price_movement_threshold = Decimal("0.15")  # 15% movement
+        self.price_movement_threshold = Decimal("0.08")  # 8% movement (lowered from 15% for better signal detection)
 
     async def generate_signals(
         self,

@@ -27,7 +27,7 @@ class WeatherStrategy(BaseStrategy):
         super().__init__("weather")
         self.noaa_client = NOAAClient()
         self.ecmwf_client = ECMWFClient()
-        self.min_forecast_accuracy = Decimal("0.82")
+        self.min_forecast_accuracy = Decimal("0.70")  # Lowered from 0.82 to capture more weather edges
 
     async def generate_signals(self, markets: list[Market]) -> StrategyResult:
         result = StrategyResult()
